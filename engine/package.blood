@@ -1,0 +1,11 @@
+/// `reel-core`: freestanding Blood WebAssembly core for Reel Studio.
+/// Provides Apple-style spring physics, infinite carousel drag inertia & momentum snap,
+/// reactive tick-mark ruler wave geometry, and edge optical lens + RGB prism math.
+Package {
+    name: "reel-core"
+    src: "src"
+    entry: "reel.root"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["reel_*"] }
+}

@@ -1,0 +1,148 @@
+/// Flat WebAssembly C-ABI exports for Reel Studio (`public/reel_core.wasm`).
+/// Zero host imports, zero per-frame allocations.
+namespace reel;
+
+/// ABI version magic (`REL1`) so the JS bridge verifies binary compatibility on load.
+pub const ABI_MAGIC: u32 = 0x5245_4c31
+
+@export("reel_abi_version")
+pub fn reel_abi_version() -> u32 {
+    ABI_MAGIC
+}
+
+/// Step a 1D spring. Writes `[pos, vel, energy, settled (0/1)]` into `out[0..4]`.
+@export("reel_spring_step")
+pub fn reel_spring_step(
+    pos: f64,
+    vel: f64,
+    target: f64,
+    damping_ratio: f64,
+    response: f64,
+    dt: f64,
+    mut out: [f64],
+) -> u32 {
+    if out.len < 4 {
+        return 0u32
+    }
+    let s = spring_step(pos, vel, target, damping_ratio, response, dt)
+    out[0] = s.pos
+    out[1] = s.vel
+    out[2] = s.energy
+    out[3] = if s.settled { 1.0 } else { 0.0 }
+    1u32
+}
+
+/// Step the infinite carousel track. Writes `[pos, vel, motion_energy, settled (0/1)]` into `out[0..4]`.
+@export("reel_track_step")
+pub fn reel_track_step(
+    pos: f64,
+    vel: f64,
+    target_pos: f64,
+    snap_active: u32,
+    drag_per_sec: f64,
+    damping_ratio: f64,
+    response: f64,
+    dt: f64,
+    mut out: [f64],
+) -> u32 {
+    if out.len < 4 {
+        return 0u32
+    }
+    let r = track_step(
+        pos,
+        vel,
+        target_pos,
+        snap_active != 0u32,
+        drag_per_sec,
+        damping_ratio,
+        response,
+        dt,
+    )
+    out[0] = r.pos
+    out[1] = r.vel
+    out[2] = r.motion_energy
+    out[3] = if r.settled { 1.0 } else { 0.0 }
+    1u32
+}
+
+@export("reel_wrap_offset")
+pub fn reel_wrap_offset(raw_x: f64, total_width: f64) -> f64 {
+    wrap_offset(raw_x, total_width)
+}
+
+@export("reel_project_momentum")
+pub fn reel_project_momentum(velocity: f64, decel_rate: f64) -> f64 {
+    project_momentum(velocity, decel_rate)
+}
+
+/// Evaluate one tick mark on the reactive ruler. Writes `[height_ratio, opacity]` into `out[0..2]`.
+@export("reel_eval_ruler_tick")
+pub fn reel_eval_ruler_tick(
+    tick_norm_x: f64,
+    focus_norm_x: f64,
+    velocity_norm: f64,
+    drag_active: u32,
+    wave_strength: f64,
+    mut out: [f64],
+) -> u32 {
+    if out.len < 2 {
+        return 0u32
+    }
+    let t = eval_ruler_tick(tick_norm_x, focus_norm_x, velocity_norm, drag_active != 0u32, wave_strength)
+    out[0] = t.height_ratio
+    out[1] = t.opacity
+    1u32
+}
+
+/// Evaluate optical lens bend & edge prism for a card.
+/// Writes `[scale, translate_y, rotate_y_deg, skew_x_deg, blur_px, rgb_split_px, opacity]` into `out[0..7]`.
+@export("reel_eval_card_optics")
+pub fn reel_eval_card_optics(
+    norm_x: f64,
+    velocity_norm: f64,
+    curve_amount: f64,
+    prism_amount: f64,
+    tilt_amount: f64,
+    mut out: [f64],
+) -> u32 {
+    if out.len < 7 {
+        return 0u32
+    }
+    let o = eval_card_optics(norm_x, velocity_norm, curve_amount, prism_amount, tilt_amount)
+    out[0] = o.scale
+    out[1] = o.translate_y
+    out[2] = o.rotate_y_deg
+    out[3] = o.skew_x_deg
+    out[4] = o.blur_px
+    out[5] = o.rgb_split_px
+    out[6] = o.opacity
+    1u32
+}
+
+/// Keep-alive root anchor so `--emit cdylib` retains every `@export("reel_*")` function.
+@export("reel_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == ABI_MAGIC {
+        let fbuf: [f64; 8] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        let _ = reel_abi_version()
+        let _ = reel_spring_step(0.0, 0.0, 1.0, 1.0, 0.24, 0.016, mut fbuf)
+        let _ = reel_track_step(0.0, 400.0, 0.0, 0u32, 3.6, 1.0, 0.24, 0.016, mut fbuf)
+        let _ = reel_wrap_offset(500.0, 2000.0)
+        let _ = reel_project_momentum(500.0, 0.996)
+        let _ = reel_eval_ruler_tick(0.0, 0.0, 0.2, 0u32, 0.8, mut fbuf)
+        let _ = reel_eval_card_optics(0.5, 0.2, 0.6, 0.6, 0.5, mut fbuf)
+    }
+    ABI_MAGIC
+}
+
+test "wasm abi round-trip executes all reel kernels cleanly" {
+    assert reel_abi_version() == ABI_MAGIC
+    assert root(ABI_MAGIC) == ABI_MAGIC
+
+    let fbuf: [f64; 8] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    assert reel_track_step(0.0, 600.0, 0.0, 0u32, 3.6, 1.0, 0.24, 0.016, mut fbuf) == 1u32
+    assert fbuf[0] > 0.0 && fbuf[1] < 600.0
+
+    assert reel_eval_card_optics(0.9, 0.5, 0.7, 0.7, 0.5, mut fbuf) == 1u32
+    assert fbuf[5] > 1.0
+}

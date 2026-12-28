@@ -1,0 +1,242 @@
+/// Infinite Reel Track, Reactive Tick-Mark Ruler, and Edge Optical Lens / Prism kernel.
+/// Zero libm dependencies (pure arithmetic) so freestanding wasm32-unknown-unknown has 0 host imports.
+namespace reel;
+
+@derive(Copy)
+pub struct TrackStepResult {
+    pub pos: f64
+    pub vel: f64
+    pub motion_energy: f64
+    pub settled: bool
+}
+
+@derive(Copy)
+pub struct RulerTickResult {
+    pub height_ratio: f64
+    pub opacity: f64
+}
+
+@derive(Copy)
+pub struct CardOpticsResult {
+    pub scale: f64
+    pub translate_y: f64
+    pub rotate_y_deg: f64
+    pub skew_x_deg: f64
+    pub blur_px: f64
+    pub rgb_split_px: f64
+    pub opacity: f64
+}
+
+/// Wrap any offset cleanly into `[-total_width / 2, total_width / 2)` for seamless infinite looping.
+pub fn wrap_offset(raw_x: f64, total_width: f64) -> f64 {
+    if total_width <= 1.0 {
+        return 0.0
+    }
+    let half = total_width * 0.5
+    let shifted = raw_x + half
+    let cycles = (shifted / total_width).floor()
+    let wrapped = shifted - cycles * total_width
+    wrapped - half
+}
+
+/// Step the infinite horizontal carousel track.
+/// - When `snap_active == true`, smoothly drives `(pos, vel)` into `target_pos` with the Apple RK4 spring.
+/// - When `snap_active == false`, coasts freely with frame-rate-independent viscous drag (`drag_per_sec`).
+pub fn track_step(
+    pos0: f64,
+    vel0: f64,
+    target_pos: f64,
+    snap_active: bool,
+    drag_per_sec: f64,
+    damping_ratio: f64,
+    response: f64,
+    dt_raw: f64,
+) -> TrackStepResult {
+    let dt = clamp_f64(dt_raw, 0.0, 0.05)
+
+    if snap_active {
+        let s = spring_step(pos0, vel0, target_pos, damping_ratio, response, dt)
+        let disp = abs_f64(s.pos - target_pos)
+        let speed = abs_f64(s.vel)
+        let energy = clamp_f64(speed / 2400.0, 0.0, 1.0)
+        // Pixel-space settle threshold so snapping finishes cleanly without micro-jitter
+        let px_settled = disp < 0.25 && speed < 1.5
+        if px_settled {
+            return TrackStepResult { pos: target_pos, vel: 0.0, motion_energy: 0.0, settled: true }
+        }
+        return TrackStepResult { pos: s.pos, vel: s.vel, motion_energy: energy, settled: false }
+    }
+
+    // Free inertial coasting (4 substeps for smooth frame-rate independence)
+    let drag = clamp_f64(drag_per_sec, 0.8, 14.0)
+    let h = dt / 4.0
+    let decay = clamp_f64(1.0 - drag * h, 0.0, 1.0)
+    let p = pos0
+    let v = vel0
+
+    let i: u64 = 0
+    while i < 4 {
+        p = p + v * h
+        v = v * decay
+        i += 1
+    }
+
+    let speed = abs_f64(v)
+    if speed < 2.2 {
+        TrackStepResult { pos: p, vel: 0.0, motion_energy: 0.0, settled: true }
+    } else {
+        TrackStepResult {
+            pos: p,
+            vel: v,
+            motion_energy: clamp_f64(speed / 2400.0, 0.0, 1.0),
+            settled: false,
+        }
+    }
+}
+
+/// Evaluate one vertical tick mark on the top/bottom animated ruler.
+/// - `tick_norm_x`: tick position across viewport in `[-1.0, 1.0]`
+/// - `focus_norm_x`: focus/pointer position in `[-1.0, 1.0]`
+/// - `velocity_norm`: signed track velocity normalized to `[-1.0, 1.0]`
+/// - `wave_strength`: user-tunable wave amplitude `0.0..1.0`
+pub fn eval_ruler_tick(
+    tick_norm_x: f64,
+    focus_norm_x: f64,
+    velocity_norm: f64,
+    drag_active: bool,
+    wave_strength: f64,
+) -> RulerTickResult {
+    let w = clamp_f64(wave_strength, 0.0, 1.0)
+    let v_abs = clamp_f64(abs_f64(velocity_norm), 0.0, 1.0)
+    // Shift the peak slightly in the direction of drag/momentum for organic lag
+    let shifted_focus = focus_norm_x + clamp_f64(velocity_norm, -1.0, 1.0) * 0.14 * w
+    let dist = tick_norm_x - shifted_focus
+    let d2 = dist * dist
+
+    // Smooth rational bell curve peak centered at focus
+    let peak = 1.0 / (1.0 + d2 * 38.0)
+
+    // Subtle secondary dip/compression when actively dragging or flicking fast
+    let drag_dip = if drag_active { 0.18 * w } else { 0.0 }
+    let vel_ripple = v_abs * 0.24 * w * (1.0 / (1.0 + d2 * 9.0))
+
+    let base_h = 0.24
+    let raw_h = base_h + peak * (0.72 - drag_dip) + vel_ripple
+    let height_ratio = clamp_f64(raw_h, 0.16, 1.0)
+
+    // Fade outer edge ticks softly for serene editorial framing
+    let edge_fade = 1.0 - clamp_f64(abs_f64(tick_norm_x) * 0.65, 0.0, 0.65)
+    let opacity = clamp_f64((0.26 + peak * 0.64 + v_abs * 0.12 * w) * edge_fade, 0.1, 0.96)
+
+    RulerTickResult { height_ratio: height_ratio, opacity: opacity }
+}
+
+/// Compute optical lens curvature, subtle perspective tilt, and edge RGB prism / smear
+/// for a showcase card at `norm_x` (`0` = dead center, `+-1` = viewport edge).
+pub fn eval_card_optics(
+    norm_x: f64,
+    velocity_norm: f64,
+    curve_amount: f64,
+    prism_amount: f64,
+    tilt_amount: f64,
+) -> CardOpticsResult {
+    let ax = clamp_f64(abs_f64(norm_x), 0.0, 1.6)
+    let curve = clamp_f64(curve_amount, 0.0, 1.0)
+    let prism = clamp_f64(prism_amount, 0.0, 1.0)
+    let tilt = clamp_f64(tilt_amount, 0.0, 1.0)
+    let v_signed = clamp_f64(velocity_norm, -1.0, 1.0)
+    let v_abs = abs_f64(v_signed)
+
+    // Center focus zone stays 100% crisp (`ax < 0.32`), ramps smoothly toward edges
+    let edge_t = clamp_f64((ax - 0.28) / 0.82, 0.0, 1.0)
+    let edge_quad = edge_t * edge_t
+
+    // Concave lens depth: cards near edges gently recede & curve along the optical arc
+    let scale = 1.0 - edge_quad * 0.085 * curve - v_abs * 0.025 * tilt
+    let translate_y = edge_quad * 16.0 * curve
+    let rotate_y_deg = clamp_f64(-norm_x * 9.5 * curve, -12.0, 12.0)
+
+    // Velocity-driven tactile shear on fast flicks
+    let skew_x_deg = clamp_f64(-v_signed * 4.2 * tilt, -5.5, 5.5)
+
+    // Edge smear + chromatic prism split (zero at center rest, rises at edges & high speed)
+    let optics_drive = clamp_f64(edge_quad * 0.85 + v_abs * 0.55, 0.0, 1.35)
+    let blur_px = optics_drive * 2.6 * prism
+    let rgb_split_px = optics_drive * 8.5 * prism
+    let opacity = clamp_f64(1.0 - edge_quad * 0.26 * (0.35 + 0.65 * prism), 0.52, 1.0)
+
+    CardOpticsResult {
+        scale: scale,
+        translate_y: translate_y,
+        rotate_y_deg: rotate_y_deg,
+        skew_x_deg: skew_x_deg,
+        blur_px: blur_px,
+        rgb_split_px: rgb_split_px,
+        opacity: opacity,
+    }
+}
+
+test "wrap_offset keeps cards strictly within symmetric half-width bounds" {
+    let total = 2000.0
+    let a = wrap_offset(2500.0, total)
+    let b = wrap_offset(-2500.0, total)
+    assert a >= -1000.0 && a < 1000.0
+    assert b >= -1000.0 && b < 1000.0
+    assert abs_f64(a - 500.0) < 0.001
+    assert abs_f64(b - (-500.0)) < 0.001
+}
+
+test "property: free coast monotonically reduces speed to rest" (seed: u64, mut random: std.Tape) {
+    let v_init = (random.pick(2200) + 200).to_f64()
+    let drag_bp = random.pick(600) + 180
+    let drag = drag_bp.to_f64() / 100.0
+    let pos = 0.0
+    let vel = v_init
+    let prev_speed = abs_f64(vel)
+    let i: u64 = 0
+    while i < 360 {
+        let r = track_step(pos, vel, 0.0, false, drag, 1.0, 0.24, 1.0 / 60.0)
+        assert abs_f64(r.vel) <= prev_speed + 0.0001
+        prev_speed = abs_f64(r.vel)
+        pos = r.pos
+        vel = r.vel
+        i += 1
+    }
+    assert prev_speed < 5.0
+}
+
+test "magnetic snap glides smoothly to target and settles" {
+    let pos = 120.0
+    let vel = 900.0
+    let target = 400.0
+    let settled = false
+    let i: u64 = 0
+    while i < 240 {
+        let r = track_step(pos, vel, target, true, 4.0, 0.92, 0.28, 1.0 / 60.0)
+        pos = r.pos
+        vel = r.vel
+        settled = r.settled
+        i += 1
+    }
+    assert settled
+    assert abs_f64(pos - target) < 0.5
+}
+
+test "card optics stays tack-sharp at center rest and smears at outer edge" {
+    let center = eval_card_optics(0.0, 0.0, 0.7, 0.7, 0.6)
+    assert center.blur_px == 0.0
+    assert center.rgb_split_px == 0.0
+    assert center.scale == 1.0
+
+    let edge = eval_card_optics(0.95, 0.6, 0.7, 0.7, 0.6)
+    assert edge.rgb_split_px > 2.0
+    assert edge.blur_px > 0.5
+    assert edge.scale < 1.0
+}
+
+test "ruler tick peaks highest directly at focus" {
+    let at_focus = eval_ruler_tick(0.0, 0.0, 0.0, false, 0.8)
+    let far_away = eval_ruler_tick(0.8, 0.0, 0.0, false, 0.8)
+    assert at_focus.height_ratio > far_away.height_ratio + 0.4
+    assert at_focus.opacity > far_away.opacity
+}
