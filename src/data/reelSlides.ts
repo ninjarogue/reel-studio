@@ -11,6 +11,7 @@ export interface ReelSlide {
   theme: 'obsidian' | 'porcelain' | 'cobalt' | 'stone' | 'slate';
   accent: string;
   accentSoft: string;
+  image: string;
   rtl?: boolean;
 }
 
@@ -24,8 +25,9 @@ const STANDARD_SLIDES: ReelSlide[] = [
     metricLabel: 'Acoustic Lock',
     width: 470,
     theme: 'obsidian',
-    accent: '#a78bfa',
-    accentSoft: 'rgba(167, 139, 250, 0.24)',
+    accent: '#c4b5fd',
+    accentSoft: 'rgba(196, 181, 253, 0.34)',
+    image: '/cards/spatial-audio.webp',
   },
   {
     id: 'interactive-ai',
@@ -36,8 +38,9 @@ const STANDARD_SLIDES: ReelSlide[] = [
     metricLabel: 'Response',
     width: 390,
     theme: 'porcelain',
-    accent: '#f97316',
-    accentSoft: 'rgba(249, 115, 22, 0.16)',
+    accent: '#c2410c',
+    accentSoft: 'rgba(194, 65, 12, 0.24)',
+    image: '/cards/interactive-ai.webp',
   },
   {
     id: 'product-design',
@@ -48,8 +51,9 @@ const STANDARD_SLIDES: ReelSlide[] = [
     metricLabel: 'Fluid Frames',
     width: 470,
     theme: 'cobalt',
-    accent: '#60a5fa',
-    accentSoft: 'rgba(96, 165, 250, 0.24)',
+    accent: '#93c5fd',
+    accentSoft: 'rgba(147, 197, 253, 0.34)',
+    image: '/cards/product-design.webp',
   },
   {
     id: 'brand-systems',
@@ -60,8 +64,9 @@ const STANDARD_SLIDES: ReelSlide[] = [
     metricLabel: 'Edition',
     width: 390,
     theme: 'stone',
-    accent: '#10b981',
-    accentSoft: 'rgba(16, 185, 129, 0.16)',
+    accent: '#047857',
+    accentSoft: 'rgba(4, 120, 87, 0.26)',
+    image: '/cards/brand-systems.webp',
   },
   {
     id: 'motion-craft',
@@ -72,8 +77,9 @@ const STANDARD_SLIDES: ReelSlide[] = [
     metricLabel: 'Physics Step',
     width: 420,
     theme: 'slate',
-    accent: '#2dd4bf',
-    accentSoft: 'rgba(45, 212, 191, 0.22)',
+    accent: '#5eead4',
+    accentSoft: 'rgba(94, 234, 212, 0.34)',
+    image: '/cards/motion-craft.webp',
   },
 ];
 

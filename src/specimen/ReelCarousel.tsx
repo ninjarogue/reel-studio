@@ -279,6 +279,8 @@ export function ReelCarousel({
           '--prism-op',
           optics.rgbSplitPx > 0.35 ? Math.min(0.68, optics.rgbSplitPx / 10).toFixed(3) : '0',
         );
+        const parallaxPx = cfg.reducedMotion ? 0 : Math.max(-34, Math.min(34, -normX * 28));
+        cardEl.style.setProperty('--parallax-x', `${parallaxPx.toFixed(2)}px`);
         cardEl.style.zIndex = String(Math.round(50 - Math.min(45, Math.abs(normX) * 30)));
       }
 
@@ -476,6 +478,17 @@ export function ReelCarousel({
                     }
                   }}
                 >
+                  {/* Full-bleed Nano Banana 3 studio artwork with live Blood-driven parallax */}
+                  <div className="reel-card-bg" aria-hidden="true">
+                    <img
+                      src={item.slide.image}
+                      alt=""
+                      draggable={false}
+                      decoding="async"
+                    />
+                  </div>
+                  <div className="reel-card-scrim" aria-hidden="true" />
+
                   {/* Chromatic RGB prism edge dispersion overlays (0 opacity at center rest) */}
                   <span className="reel-prism-red" aria-hidden="true" />
                   <span className="reel-prism-cyan" aria-hidden="true" />
@@ -492,10 +505,6 @@ export function ReelCarousel({
                       >
                         {item.slide.category}
                       </span>
-                    </div>
-
-                    <div className="reel-card-art" aria-hidden="true">
-                      <SlideArtwork theme={item.slide.theme} accent={item.slide.accent} />
                     </div>
 
                     <div className="reel-card-foot">
@@ -584,91 +593,5 @@ export function ReelCarousel({
         </div>
       </div>
     </main>
-  );
-}
-
-function SlideArtwork({ theme, accent }: { theme: ReelSlide['theme']; accent: string }) {
-  if (theme === 'obsidian') {
-    return (
-      <svg viewBox="0 0 360 110" className="art-svg">
-        <defs>
-          <radialGradient id="orb-a" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor={accent} stopOpacity="0.65" />
-            <stop offset="100%" stopColor={accent} stopOpacity="0" />
-          </radialGradient>
-        </defs>
-        <circle cx="180" cy="55" r="52" fill="url(#orb-a)" />
-        {[22, 36, 52, 68].map((r, i) => (
-          <circle
-            key={r}
-            cx="180"
-            cy="55"
-            r={r}
-            fill="none"
-            stroke={accent}
-            strokeOpacity={0.55 - i * 0.11}
-            strokeWidth="1.2"
-          />
-        ))}
-        <path
-          d="M64 55 Q102 22 140 55 T216 55 T296 55"
-          fill="none"
-          stroke="#faf9f5"
-          strokeWidth="1.8"
-          strokeOpacity="0.82"
-        />
-      </svg>
-    );
-  }
-  if (theme === 'porcelain') {
-    return (
-      <svg viewBox="0 0 320 110" className="art-svg">
-        <rect x="44" y="18" width="232" height="32" rx="16" fill="rgba(28,25,23,0.05)" />
-        <circle cx="64" cy="34" r="6" fill={accent} />
-        <rect x="80" y="30" width="126" height="8" rx="4" fill="rgba(28,25,23,0.16)" />
-        <rect x="64" y="62" width="192" height="30" rx="15" fill="rgba(249,115,22,0.09)" />
-        <rect x="82" y="73" width="110" height="7" rx="3.5" fill={accent} fillOpacity="0.65" />
-      </svg>
-    );
-  }
-  if (theme === 'cobalt') {
-    return (
-      <svg viewBox="0 0 360 110" className="art-svg">
-        <path
-          d="M36 90 C98 86, 132 28, 194 42 C246 54, 276 22, 326 26"
-          fill="none"
-          stroke={accent}
-          strokeWidth="2.4"
-          strokeLinecap="round"
-        />
-        <circle cx="194" cy="42" r="5.5" fill="#ffffff" />
-        <circle cx="326" cy="26" r="4.5" fill={accent} />
-        <line x1="36" y1="90" x2="326" y2="90" stroke="rgba(255,255,255,0.16)" strokeDasharray="3 4" />
-      </svg>
-    );
-  }
-  if (theme === 'stone') {
-    return (
-      <svg viewBox="0 0 320 110" className="art-svg">
-        <rect x="52" y="16" width="66" height="78" rx="12" fill="rgba(28,25,23,0.07)" />
-        <rect x="128" y="16" width="140" height="34" rx="10" fill={accent} fillOpacity="0.18" />
-        <rect x="128" y="58" width="140" height="36" rx="10" fill="rgba(28,25,23,0.05)" />
-        <circle cx="85" cy="55" r="14" fill="none" stroke="#1c1917" strokeWidth="1.5" />
-      </svg>
-    );
-  }
-  return (
-    <svg viewBox="0 0 340 110" className="art-svg">
-      <path
-        d="M30 84 Q100 84 128 24 T224 54 T310 48"
-        fill="none"
-        stroke={accent}
-        strokeWidth="2.2"
-        strokeLinecap="round"
-      />
-      <line x1="30" y1="48" x2="310" y2="48" stroke="rgba(255,255,255,0.16)" strokeDasharray="3 4" />
-      <circle cx="128" cy="24" r="4.5" fill={accent} />
-      <circle cx="310" cy="48" r="4.5" fill="#faf9f5" />
-    </svg>
   );
 }

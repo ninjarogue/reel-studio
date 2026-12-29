@@ -1810,11 +1810,70 @@ body,
   border-color: rgba(24, 24, 27, 0.16);
 }
 
+/* Full-bleed Nano Banana 3 studio artwork + Blood-driven horizontal parallax */
+.reel-card-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.reel-card-bg img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 44%;
+  display: block;
+  transform: translate3d(var(--parallax-x, 0px), 0, 0) scale(1.16);
+  will-change: transform;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Editorial readability scrims: whisper-light in center, crisp legibility at top & bottom */
+.reel-card-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(10, 10, 14, 0.44) 0%,
+    rgba(10, 10, 14, 0.04) 28%,
+    rgba(10, 10, 14, 0.06) 56%,
+    rgba(10, 10, 14, 0.72) 100%
+  );
+}
+
+.reel-card.theme-porcelain .reel-card-scrim {
+  background: linear-gradient(
+    180deg,
+    rgba(252, 250, 246, 0.56) 0%,
+    rgba(252, 250, 246, 0.0) 28%,
+    rgba(252, 250, 246, 0.06) 56%,
+    rgba(250, 248, 243, 0.88) 100%
+  );
+}
+
+.reel-card.theme-stone .reel-card-scrim {
+  background: linear-gradient(
+    180deg,
+    rgba(244, 240, 232, 0.62) 0%,
+    rgba(244, 240, 232, 0.0) 28%,
+    rgba(244, 240, 232, 0.08) 54%,
+    rgba(239, 234, 224, 0.9) 100%
+  );
+}
+
 /* Edge RGB chromatic prism dispersion overlays driven by Blood WASM `--prism-x` / `--prism-op` */
 .reel-prism-red,
 .reel-prism-cyan {
   position: absolute;
   inset: 0;
+  z-index: 3;
   border-radius: inherit;
   pointer-events: none;
   opacity: var(--prism-op, 0);
@@ -1853,34 +1912,33 @@ body,
 .reel-card-index {
   font-family: var(--font-mono);
   font-size: 11px;
-  opacity: 0.55;
+  font-weight: 600;
+  opacity: 0.72;
 }
 
 .reel-card-pill {
   font-size: 11px;
   font-weight: 600;
-  padding: 3px 9px;
+  padding: 3px 10px;
   border-radius: 999px;
   border: 1px solid currentColor;
+  background: rgba(16, 16, 20, 0.28);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   max-width: 72%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.reel-card-art {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 0;
-  padding: 6px 0;
+.reel-card.theme-porcelain .reel-card-pill,
+.reel-card.theme-stone .reel-card-pill {
+  background: rgba(255, 255, 255, 0.56);
 }
 
-.art-svg {
-  width: 100%;
-  height: 104px;
-  display: block;
+.reel-card.is-solid .reel-card-pill {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .reel-card-foot {
