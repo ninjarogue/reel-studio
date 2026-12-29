@@ -1,4 +1,4 @@
-import type { StudioVariation } from '../src/collab/types';
+import type { MockupViewState, StudioMockup, StudioVariation } from '../src/collab/types';
 import { STUDIO_META, type StudioConfig } from '../src/studioMeta';
 import type { Env } from './CollabRoom';
 
@@ -13,7 +13,7 @@ const MCP_TOOLS = [
   {
     name: 'studio_get_state',
     description:
-      'Read the live Reel Studio session: current glide/snap physics, optical lens curve, edge prism strength, zoom, focused slide, user Pins, active A/B variations, and latest motion capture links.',
+      'Read the live Reel Studio session: current glide/snap physics, optical lens curve, edge prism strength, zoom, focused slide, user Pins (including exact mockup coordinates when pinned on an NB3 visual concept), active A/B variations, visual mockups with URLs, and latest motion capture links.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -52,6 +52,35 @@ const MCP_TOOLS = [
   {
     name: 'studio_clear_variations',
     description: 'Clear active A/B variations from the user’s live browser tab.',
+    inputSchema: {
+      type: 'object',
+      properties: { roomId: { type: 'string' } },
+    },
+  },
+  {
+    name: 'studio_push_mockup',
+    description:
+      'Push a visual UI concept mockup (e.g. from Nano Banana 3) straight onto the user’s live canvas in solo or ghost overlay mode so they can inspect and drop coordinate-tagged Pins on it.',
+    inputSchema: {
+      type: 'object',
+      required: ['label'],
+      properties: {
+        roomId: { type: 'string' },
+        id: { type: 'string' },
+        label: { type: 'string' },
+        note: { type: 'string' },
+        author: { type: 'string' },
+        imageBase64: { type: 'string' },
+        mimeType: { type: 'string' },
+        imageUrl: { type: 'string' },
+        viewMode: { type: 'string', enum: ['solo', 'ghost', 'off'] },
+        activate: { type: 'boolean' },
+      },
+    },
+  },
+  {
+    name: 'studio_clear_mockups',
+    description: 'Clear visual mockups from the room and return to the live component.',
     inputSchema: {
       type: 'object',
       properties: { roomId: { type: 'string' } },
@@ -104,7 +133,7 @@ const MCP_TOOLS = [
   {
     name: 'studio_pull_recipe',
     description:
-      'Pull the finalized Showcase Carousel recipe from the live session so any coding agent can implement the exact tuned infinite drag physics, snap spring, lens curve, edge prism, and reactive ruler in another project.',
+      'Pull the finalized Showcase Carousel recipe from the live session so any coding agent can implement the exact tuned infinite drag physics, snap spring, lens curve, edge prism, reactive ruler, reference mockups, and open pins in another project.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -146,10 +175,37 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+function decodeBase64ToBytes(raw: string, fallbackMime = 'image/png'): { mime: string; bytes: Uint8Array } {
+  let mime = fallbackMime;
+  let b64 = raw.trim();
+  const dataUriMatch = /^data:([^;]+);base64,(.*)$/s.exec(b64);
+  if (dataUriMatch) {
+    mime = dataUriMatch[1];
+    b64 = dataUriMatch[2];
+  }
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return { mime, bytes };
+}
+
 function buildDesignRecipe(
   roomId: string,
+  origin: string,
   config: StudioConfig,
-  pins: Array<{ id: string; partId: string; partLabel: string; sourceFile: string; note: string }>,
+  pins: Array<{
+    id: string;
+    partId: string;
+    partLabel: string;
+    sourceFile: string;
+    mockupId?: string;
+    mockupX?: number;
+    mockupY?: number;
+    note: string;
+  }>,
+  mockups: StudioMockup[],
   activeVariationLabel: string | null,
   targetFramework: string,
 ) {
@@ -202,7 +258,7 @@ function buildDesignRecipe(
   }
 
   return {
-    schemaVersion: '1.0',
+    schemaVersion: '1.1',
     element: STUDIO_META.elementSlug,
     studio: STUDIO_META.id,
     roomId,
@@ -228,11 +284,21 @@ function buildDesignRecipe(
       'Support horizontal trackpad swipe, Shift+wheel, and ArrowLeft/ArrowRight keys alongside pointer dragging.',
       'Respect prefers-reduced-motion: disable tilt, RGB prism smear, and inertial coasting.',
     ],
+    mockups: mockups.map((m) => ({
+      id: m.id,
+      label: m.label,
+      note: m.note,
+      author: m.author,
+      url: `${origin}/api/collab/${encodeURIComponent(roomId)}/mockups/${encodeURIComponent(m.id)}`,
+    })),
     pins: pins.map((p) => ({
       id: p.id,
       partId: p.partId,
       partLabel: p.partLabel,
       sourceFile: p.sourceFile,
+      mockupId: p.mockupId,
+      mockupX: p.mockupX,
+      mockupY: p.mockupY,
       note: p.note,
     })),
   };
@@ -247,7 +313,7 @@ export async function handleMcpRequest(request: Request, env: Env): Promise<Resp
     return Response.json(
       {
         name: `${STUDIO_META.id}-mcp`,
-        version: '0.1.0',
+        version: '0.2.0',
         transport: 'streamable-http',
         endpoint: '/mcp',
         tools: MCP_TOOLS.map((t) => t.name),
@@ -273,7 +339,7 @@ export async function handleMcpRequest(request: Request, env: Env): Promise<Resp
     return rpcResult(id, {
       protocolVersion: '2025-03-26',
       capabilities: { tools: {} },
-      serverInfo: { name: `${STUDIO_META.id}-mcp`, version: '0.1.0' },
+      serverInfo: { name: `${STUDIO_META.id}-mcp`, version: '0.2.0' },
     });
   }
 
@@ -302,8 +368,17 @@ export async function handleMcpRequest(request: Request, env: Env): Promise<Resp
               : null,
           }
         : null;
+      const mockupUrls = (state.mockups ?? []).map((m) => ({
+        ...m,
+        url: `${origin}/api/collab/${encodeURIComponent(roomId)}/mockups/${encodeURIComponent(m.id)}`,
+      }));
       return rpcResult(id, {
-        content: [{ type: 'text', text: JSON.stringify({ ...state, captureUrls }, null, 2) }],
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({ ...state, mockups: mockupUrls, captureUrls }, null, 2),
+          },
+        ],
       });
     }
 
@@ -336,6 +411,67 @@ export async function handleMcpRequest(request: Request, env: Env): Promise<Resp
       await stub.clearVariations(roomId);
       return rpcResult(id, {
         content: [{ type: 'text', text: `Cleared variations in room "${roomId}".` }],
+      });
+    }
+
+    if (toolName === 'studio_push_mockup') {
+      const label = String(args.label || 'Visual Concept');
+      const mockupId = String(args.id || label.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32) || `mk_${Date.now().toString(36)}`);
+      const note = String(args.note || '');
+      const author = String(args.author || 'Nano Banana 3');
+      const rawMode = String(args.viewMode || 'solo');
+      const viewMode: MockupViewState['mode'] =
+        rawMode === 'ghost' || rawMode === 'off' ? rawMode : 'solo';
+      const activate = args.activate !== false;
+
+      let bytes: Uint8Array;
+      let mime = typeof args.mimeType === 'string' && args.mimeType ? args.mimeType : 'image/png';
+
+      if (typeof args.imageBase64 === 'string' && args.imageBase64.trim()) {
+        const decoded = decodeBase64ToBytes(args.imageBase64, mime);
+        bytes = decoded.bytes;
+        mime = decoded.mime;
+      } else if (typeof args.imageUrl === 'string' && /^https?:\/\//.test(args.imageUrl)) {
+        const res = await fetch(args.imageUrl);
+        if (!res.ok) {
+          return rpcError(id, -32000, `Failed to fetch imageUrl: HTTP ${res.status}`);
+        }
+        mime = res.headers.get('content-type') || mime;
+        bytes = new Uint8Array(await res.arrayBuffer());
+      } else {
+        return rpcError(id, -32602, 'Provide either imageBase64 or a valid imageUrl');
+      }
+
+      if (bytes.byteLength > 8 * 1024 * 1024) {
+        return rpcError(id, -32602, 'Mockup image exceeds 8 MB limit');
+      }
+
+      const meta: StudioMockup = {
+        id: mockupId,
+        label,
+        note,
+        author,
+        mime,
+        bytes: bytes.byteLength,
+        createdAt: Date.now(),
+      };
+      const next = await stub.upsertMockup(roomId, meta, bytes, viewMode, activate);
+      const url = `${origin}/api/collab/${encodeURIComponent(roomId)}/mockups/${encodeURIComponent(mockupId)}`;
+      return rpcResult(id, {
+        content: [
+          {
+            type: 'text',
+            text: `Pushed visual mockup "${label}" (${Math.round(bytes.byteLength / 1024)} KB) to room "${roomId}" in ${viewMode} mode: ${url}`,
+          },
+        ],
+        structuredContent: { roomId, mockup: { ...meta, url }, mockupView: next.mockupView },
+      });
+    }
+
+    if (toolName === 'studio_clear_mockups') {
+      await stub.clearMockups(roomId);
+      return rpcResult(id, {
+        content: [{ type: 'text', text: `Cleared visual mockups in room "${roomId}".` }],
       });
     }
 
@@ -432,8 +568,10 @@ export async function handleMcpRequest(request: Request, env: Env): Promise<Resp
         : state.config;
       const recipe = buildDesignRecipe(
         roomId,
+        origin,
         effectiveConfig,
         state.pins,
+        state.mockups ?? [],
         activeVar ? activeVar.label : null,
         targetFramework,
       );
